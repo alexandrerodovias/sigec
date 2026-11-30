@@ -34,8 +34,16 @@ const tipoTxt = cod => cod ? `${String(cod).padStart(2, '0')} ${tipoNome(cod)}` 
 const rodovias = () => S.cat ? S.cat.rodovias.filter(r => r.ativo).map(r => r.nome) : [];
 const mapa = (lat, lon) => lat != null ? `https://www.google.com/maps?q=${lat},${lon}` : null;
 const gpsTxt = (lat, lon) => lat != null ? `${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}` : '';
-const pode = (...ps) => S.user && ps.includes(S.user.perfil);
-const ehSistema = () => S.user && S.user.perfil !== 'operador';
+const tem = a => temAcesso(S.user, a);
+const veProg = () => tem('programacao_ver') || tem('programacao_editar') || tem('validar');
+const temSistema = () => S.user && (veTudo(S.user) || tem('catalogo'));
+const ehSistema = () => temSistema() && !(tem('campo') && S.modo === 'campo');
+const meu = e => e.operador_id === S.user.id || (!e.operador_id && e.equipe && e.equipe === S.user.equipe);
+function definirModo() {
+  const salvo = store.get('sigec_modo_' + (S.user && S.user.id));
+  if (!tem('campo')) S.modo = 'sistema'; else if (!temSistema()) S.modo = 'campo';
+  else S.modo = salvo || (window.innerWidth < 820 ? 'campo' : 'sistema');
+}
 
 const IC = {
   painel: '<path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 9h8V3h-8z"/>',
@@ -97,7 +105,7 @@ async function carregar(silencioso) {
     S.perfis = perfis; S.eventos = eventos; S.cat = cat;
     S.fila = await api.pendentes();
     if (S.opEvento) { const e = S.eventos.find(x => x.id === S.opEvento.id); if (e) S.opEvento = e; }
-    if (!api.demo && S.user.perfil === 'operador' && navigator.onLine) api.guardarReferencias(eventos.filter(e => ['programado', 'recebido', 'devolvido'].includes(e.status)));
+    if (!api.demo && tem('campo') && navigator.onLine) api.guardarReferencias(eventos.filter(e => meu(e) && ['programado', 'recebido', 'devolvido'].includes(e.status)));
   } catch (e) { if (!silencioso) toast(e.message, 'err'); }
   S.carregando = false; render();
 }
@@ -108,7 +116,7 @@ function render() {
   const scr = window.scrollY;
   let html = DEMO ? demoBanner() : '';
   if (!S.user) html += vLogin();
-  else if (S.user.perfil === 'operador') html += vOperador();
+  else if (!ehSistema()) html += vOperador();
   else html += vSistema();
   app.innerHTML = html;
   hidratar(app);
@@ -129,7 +137,7 @@ function chaveFoto(f) { const k = 'f' + (f.id ?? f.path); fotoIndex.set(k, f); r
 function fotoPorChave(k) { return fotoIndex.get(k); }
 
 function demoBanner() {
-  const roles = [['escritorio', 'u-esc', 'Escritório'], ['tecnico', 'u-tec', 'Sala técnica'], ['operador', 'u-op1', 'Operador (celular)'], ['admin', 'u-adm', 'Administrador']];
+  const roles = [['escritorio', 'u-esc', 'Escritório'], ['tecnico', 'u-tec', 'Sala técnica'], ['supervisor', 'u-sup', 'Supervisor'], ['operador', 'u-op1', 'Operador (celular)'], ['admin', 'u-adm', 'Administrador']];
   return `<div class="demo"><b>Modo demonstração</b><span class="dtxt">Dados de exemplo, só neste navegador. Ver como:</span>
     <span class="roles">${roles.map(([p, id, l]) => `<button data-act="demo-as" data-id="${id}" aria-pressed="${S.user && S.user.id === id}">${l}</button>`).join('')}</span>
     <button class="reset" data-act="demo-reset">Restaurar exemplo</button></div>`;
@@ -147,7 +155,7 @@ function vLogin() {
       <h1>Programação, execução e validação no mesmo lugar</h1><p>O escritório programa, o operador executa e fotografa em campo, e a sala técnica valida. Cada passo fica registrado com data, hora e GPS.</p></div>${estrada}</div>
     <div class="frm"><form id="flogin" autocomplete="on">
       <h2>Entrar</h2><p>${DEMO ? 'Escolha um perfil de exemplo para conhecer o sistema.' : 'Use o usuário e a senha que o administrador criou para você.'}</p>
-      ${DEMO ? `<div class="demo-users">${S.perfis.filter(p => ['u-esc', 'u-tec', 'u-op1', 'u-op2', 'u-adm'].includes(p.id)).map(p => `<button type="button" data-act="demo-as" data-id="${p.id}"><span><b>${esc(p.nome)}</b><br><small>${esc(PERFIS[p.perfil])}${p.equipe ? ' · ' + esc(p.equipe) : ''}</small></span>${ic('next')}</button>`).join('')}</div>`
+      ${DEMO ? `<div class="demo-users">${S.perfis.filter(p => ['u-esc', 'u-tec', 'u-sup', 'u-op1', 'u-adm'].includes(p.id)).map(p => `<button type="button" data-act="demo-as" data-id="${p.id}"><span><b>${esc(p.nome)}</b><br><small>${esc(PERFIS[p.perfil])}${p.equipe ? ' · ' + esc(p.equipe) : ''}</small></span>${ic('next')}</button>`).join('')}</div>`
       : `<div class="stackf"><label class="f"><span>Usuário</span><input class="in" id="lu" name="username" autocomplete="username" required autocapitalize="none"></label>
       <label class="f"><span>Senha</span><input class="in" id="ls" type="password" name="password" autocomplete="current-password" required></label>
       <button class="btn pri" style="width:100%;min-height:48px">Entrar</button>
@@ -158,22 +166,26 @@ function vLogin() {
 /* ---------- Sistema (escritório / sala técnica / admin) ---------- */
 function menuItens() {
   const aguard = S.eventos.filter(e => e.status === 'executado').length;
-  const it = [['painel', 'Painel', 'painel'], ['programacao', 'Programação', 'lista']];
-  if (pode('tecnico', 'admin')) it.push(['validacao', 'Validação', 'check', aguard]);
-  if (pode('tecnico', 'admin')) it.push(['arquivo', 'Fotos e espaço', 'arq']);
-  if (pode('admin')) it.push(['catalogo', 'Catálogo de serviços', 'tree'], ['usuarios', 'Usuários', 'users'], ['config', 'Conexão', 'cfg']);
+  const it = [];
+  if (tem('painel')) it.push(['painel', 'Painel', 'painel']);
+  if (veProg()) it.push(['programacao', 'Programação', 'lista']);
+  if (tem('validar')) it.push(['validacao', 'Validação', 'check', aguard]);
+  if (tem('arquivo')) it.push(['arquivo', 'Fotos e espaço', 'arq']);
+  if (tem('catalogo')) it.push(['catalogo', 'Catálogo de serviços', 'tree']);
+  if (S.user.perfil === 'admin') it.push(['usuarios', 'Usuários', 'users'], ['config', 'Conexão', 'cfg']);
   return it;
 }
 function vSistema() {
   const itens = menuItens();
-  if (!itens.some(i => i[0] === S.view)) S.view = 'painel';
+  if (!itens.some(i => i[0] === S.view)) S.view = itens.length ? itens[0][0] : 'painel';
   const views = { painel: vPainel, programacao: vProgramacao, validacao: vValidacao, arquivo: vArquivo, catalogo: vCatalogo, usuarios: vUsuarios, config: vConfig };
   return `<div class="mob-top"><button data-act="menu" aria-label="Menu">${ic('menu')}</button><b>${esc(CFG.nomeSistema)}</b></div>
   <div class="sys"><aside class="side${S.menu ? ' open' : ''}">
     <div class="brand"><div class="logo">${esc(CFG.nomeSistema.slice(0, 2))}</div><div><b>${esc(CFG.nomeSistema)}</b><small>${esc(CFG.subtitulo)}</small></div></div>
     <nav class="nav">${itens.map(([id, l, i, b]) => `<a href="#${id}" data-act="go" data-v="${id}" ${S.view === id ? 'aria-current="page"' : ''}>${ic(i)}${l}${b ? `<span class="badge">${b}</span>` : ''}</a>`).join('')}</nav>
-    <div class="me"><b>${esc(S.user.nome)}</b>${esc(PERFIS[S.user.perfil])}
+    <div class="me"><b>${esc(S.user.nome)}</b>${esc(PERFIS[S.user.perfil] || '')}
       <div class="conn"><span class="dot ${S.online ? '' : 'off'}"></span>${DEMO ? 'Demonstração local' : S.online ? 'Conectado ao servidor' : 'Sem conexão'}</div>
+      ${tem('campo') ? `<button class="modo" data-act="modo" data-m="campo">${ic('cam')}Abrir modo campo</button>` : ''}
       <div class="row"><button data-act="senha">Trocar senha</button><button data-act="sair">Sair</button></div></div>
   </aside><main class="main" id="main">${S.carregando ? '<div class="empty">Carregando…</div>' : views[S.view]()}</main></div>`;
 }
@@ -189,7 +201,7 @@ function contar() {
 }
 function vPainel() {
   const c = contar();
-  const ops = S.perfis.filter(p => p.perfil === 'operador' && p.ativo);
+  const ops = S.perfis.filter(fazCampo);
   const linhaOp = ops.map(p => {
     const l = S.eventos.filter(e => e.operador_id === p.id);
     return { p, abertos: l.filter(e => ['programado', 'recebido', 'devolvido'].includes(e.status)).length, aguard: l.filter(e => e.status === 'executado').length, mes: l.filter(e => e.status === 'concluido' && (e.validado_em || '').slice(0, 7) === hojeISO().slice(0, 7)).length, atr: l.filter(atrasado).length };
@@ -212,7 +224,7 @@ function vPainel() {
   const st = (cls, n, l, s, filtro) => `<button class="station ${cls}" data-act="filtrar" data-status="${filtro}"><span class="n num">${n}</span><span class="l">${l}</span><span class="s">${s}</span></button>`;
   return `<div class="head"><div><h1>${c.executado ? `${c.executado} ${c.executado === 1 ? 'evento aguarda' : 'eventos aguardam'} validação` : 'Nenhum evento aguardando validação'}</h1>
     <p>${c.recebido + c.programado + c.devolvido} em aberto no campo, ${c.atrasados.length} com prazo vencido, ${c.concluidoMes} concluídos neste mês.</p></div>
-    <div class="actions">${pode('escritorio', 'admin') ? `<button class="btn pri" data-act="novo">${ic('plus')}Nova programação</button>` : ''}${pode('tecnico', 'admin') && c.executado ? `<button class="btn" data-act="go" data-v="validacao">${ic('check')}Validar agora</button>` : ''}</div></div>
+    <div class="actions">${tem('programacao_editar') ? `<button class="btn pri" data-act="novo">${ic('plus')}Nova programação</button>` : ''}${tem('validar') && c.executado ? `<button class="btn" data-act="go" data-v="validacao">${ic('check')}Validar agora</button>` : ''}</div></div>
   <section class="road"><h2>Fluxo dos eventos</h2>
     <div class="stations">
       ${st('c1', c.programado, 'Programados', 'Enviados, ainda não abertos', 'programado')}
@@ -262,10 +274,10 @@ function filtrados() {
 }
 function vProgramacao() {
   const l = filtrados(), f = S.f;
-  const ops = S.perfis.filter(p => p.perfil === 'operador');
+  const ops = S.perfis.filter(p => (p.acessos || []).includes('campo'));
   const sel = (id, v, opts, todos) => `<select class="in" id="${id}" data-f="${id.slice(2)}"><option value="">${todos}</option>${opts.map(([k, t]) => `<option value="${esc(k)}" ${v === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   return `<div class="head"><div><h1>Programação</h1><p>${l.length} de ${S.eventos.length} eventos${S.eventos.length ? ' (abertos e dos últimos 90 dias)' : ''}</p></div>
-    <div class="actions"><button class="btn" data-act="csv">${ic('dl')}Exportar planilha</button>${pode('escritorio', 'admin') ? `<button class="btn pri" data-act="novo">${ic('plus')}Nova programação</button>` : ''}</div></div>
+    <div class="actions"><button class="btn" data-act="csv">${ic('dl')}Exportar planilha</button>${tem('programacao_editar') ? `<button class="btn pri" data-act="novo">${ic('plus')}Nova programação</button>` : ''}</div></div>
   <div class="filters">
     <input class="in busca" type="search" id="f-busca" data-f="busca" placeholder="Buscar código, km, serviço, operador…" value="${esc(f.busca)}">
     ${sel('f-status', f.status, [...Object.entries(STATUS), ['atrasado', 'Prazo vencido']], 'Todos os status')}
@@ -280,7 +292,7 @@ function vProgramacao() {
       <td><span class="code">${codigoEv(e.id)}</span><span class="sub">${esc(tipoTxt(e.tipo_codigo))}</span></td><td><b>${esc(titulo(e))}</b><span class="sub">${esc(e.secao)}</span></td><td>${placa(e)}<span class="sub">${esc(e.lado || '')}</span></td><td class="n" style="white-space:nowrap">${esc(fQtd(e.quantidade, e.unidade))}</td>
       <td>${esc(nome(e.operador_id) || (e.equipe ? 'Equipe ' + e.equipe : ''))}</td><td class="${atrasado(e) ? 'late' : ''}">${fDia(e.prazo)}</td><td>${priTxt(e.criticidade)}</td><td>${pill(e.status)}</td>
 </tr>`; }).join('')}
-  </tbody></table>` : `<div class="empty">${S.eventos.length ? 'Nenhum evento com esses filtros.' : 'Nenhum evento programado ainda.'}${pode('escritorio', 'admin') ? `<p><button class="btn pri" data-act="novo">${ic('plus')}Nova programação</button></p>` : ''}</div>`}</div>`;
+  </tbody></table>` : `<div class="empty">${S.eventos.length ? 'Nenhum evento com esses filtros.' : 'Nenhum evento programado ainda.'}${tem('programacao_editar') ? `<p><button class="btn pri" data-act="novo">${ic('plus')}Nova programação</button></p>` : ''}</div>`}</div>`;
 }
 
 function vValidacao() {
@@ -417,11 +429,11 @@ async function acaoCatalogo(a, el) {
 
 function vUsuarios() {
   const l = S.perfis.slice().sort((a, b) => (b.ativo - a.ativo) || a.perfil.localeCompare(b.perfil) || a.nome.localeCompare(b.nome));
-  const ops = l.filter(p => p.perfil === 'operador' && p.ativo).length;
-  return `<div class="head"><div><h1>Usuários</h1><p>${l.filter(p => p.ativo).length} ativos, sendo ${ops} operadores de campo.${l.some(p => !p.ativo) ? ' Quem criou conta sozinho aparece como inativo até você liberar.' : ''}</p></div>
+  const ops = l.filter(fazCampo).length;
+  return `<div class="head"><div><h1>Usuários</h1><p>${l.filter(p => p.ativo).length} ativos, ${ops} com acesso de campo.${l.some(p => !p.ativo) ? ' Quem criou conta sozinho aparece como inativo até você liberar.' : ''}</p></div>
     <div class="actions"><button class="btn pri" data-act="novo-user">${ic('plus')}Novo usuário</button></div></div>
-  <div class="tablewrap"><table class="stack"><thead><tr><th>Nome</th><th>Usuário</th><th>Perfil</th><th>Equipe</th><th>Situação</th><th></th></tr></thead><tbody>
-  ${l.map(p => `<tr><td><b>${esc(p.nome)}</b></td><td>${esc(p.usuario)}</td><td>${esc(PERFIS[p.perfil])}</td><td>${esc(p.equipe || '')}</td><td>${p.ativo ? '<span class="st concluido">Ativo</span>' : '<span class="st cancelado">Inativo</span>'}</td>
+  <div class="tablewrap"><table class="stack"><thead><tr><th>Nome</th><th>Usuário</th><th>Perfil</th><th>Acessos</th><th>Equipe</th><th>Situação</th><th></th></tr></thead><tbody>
+  ${l.map(p => `<tr><td><b>${esc(p.nome)}</b></td><td>${esc(p.usuario)}</td><td>${esc(PERFIS[p.perfil] || p.perfil)}</td><td><div class="chips">${p.perfil === 'admin' ? '<span class="chip on">Todos</span>' : ACESSOS.filter(a => (p.acessos || []).includes(a[0])).map(a => `<span class="chip on">${a[1]}</span>`).join('') || '<span class="hint">Nenhum</span>'}</div></td><td>${esc(p.equipe || '')}</td><td>${p.ativo ? '<span class="st concluido">Ativo</span>' : '<span class="st cancelado">Inativo</span>'}</td>
     <td class="n"><button class="btn sm" data-act="edit-user" data-id="${esc(p.id)}">Editar</button></td></tr>`).join('')}
   </tbody></table></div>`;
 }
@@ -468,10 +480,10 @@ function dEvento(D) {
   const fr = (e.fotos || []).filter(f => f.tipo === 'referencia'), fe = (e.fotos || []).filter(f => f.tipo === 'execucao');
   const info = [['Seção', e.secao], ['Subseção', e.subsecao], ['Serviço', e.servico], ['Tipo padronizado', tipoTxt(e.tipo_codigo)], ['Lado', e.lado], ['Quantidade programada', fQtd(e.quantidade, e.unidade)], ['Quantidade executada', fQtd(e.qtd_executada, e.unidade)], ['Criticidade', CRITICIDADES[e.criticidade]], ['Operador', nome(e.operador_id) || (e.equipe ? 'Equipe ' + e.equipe + ' (qualquer um)' : '—')], ['Equipe', e.equipe || '—'], ['Prazo', fDia(e.prazo) + (atrasado(e) ? ' (vencido)' : '')], ['Programado por', nome(e.criado_por)], ['Programado em', fDHc(e.criado_em)]];
   const acoes = [];
-  if (pode('tecnico', 'admin') && e.status === 'executado') acoes.push(`<button class="btn warn" data-act="devolver" data-id="${e.id}">Devolver ao campo</button>`, `<button class="btn pri" data-act="validar" data-id="${e.id}">${ic('check')}Validar e concluir</button>`);
-  if (pode('escritorio', 'admin') && ['programado', 'recebido', 'devolvido'].includes(e.status)) acoes.unshift(`<button class="btn" data-act="editar" data-id="${e.id}">Editar</button>`);
-  if (pode('escritorio', 'admin') && e.status === 'programado') acoes.unshift(`<button class="btn ghost" data-act="excluir" data-id="${e.id}">Excluir</button>`);
-  else if (pode('escritorio', 'admin') && !['concluido', 'cancelado'].includes(e.status)) acoes.unshift(`<button class="btn ghost" data-act="cancelar" data-id="${e.id}">Cancelar evento</button>`);
+  if (tem('validar') && e.status === 'executado') acoes.push(`<button class="btn warn" data-act="devolver" data-id="${e.id}">Devolver ao campo</button>`, `<button class="btn pri" data-act="validar" data-id="${e.id}">${ic('check')}Validar e concluir</button>`);
+  if (tem('programacao_editar') && ['programado', 'recebido', 'devolvido'].includes(e.status)) acoes.unshift(`<button class="btn" data-act="editar" data-id="${e.id}">Editar</button>`);
+  if (tem('programacao_editar') && e.status === 'programado') acoes.unshift(`<button class="btn ghost" data-act="excluir" data-id="${e.id}">Excluir</button>`);
+  else if (tem('programacao_editar') && !['concluido', 'cancelado'].includes(e.status)) acoes.unshift(`<button class="btn ghost" data-act="cancelar" data-id="${e.id}">Cancelar evento</button>`);
   return `<div class="dhead"><h2>${codigoEv(e.id)}</h2>${pill(e.status)}<button class="btn ghost" data-act="fechar" aria-label="Fechar">${ic('x')}</button></div>
   <div class="dbody">
     <div class="sec" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${placa(e, true)}<div><div style="font-size:22px;font-weight:800">${esc(titulo(e))}</div><div class="hint" style="font-size:15px">${esc(e.secao)}${e.lado ? ' · ' + esc(e.lado) : ''}</div></div></div>
@@ -490,7 +502,7 @@ function dEvento(D) {
 function dForm(D) {
   const e = D.id ? S.eventos.find(x => x.id === D.id) : {};
   const v = (k, def = '') => esc(D.dados?.[k] ?? e[k] ?? def);
-  const ops = S.perfis.filter(p => p.perfil === 'operador' && p.ativo);
+  const ops = S.perfis.filter(fazCampo);
   const equipes = [...new Set(S.perfis.map(p => p.equipe).filter(Boolean))].sort();
   const opt = (arr, cur) => arr.map(([k, t]) => `<option value="${esc(k)}" ${String(cur) === String(k) ? 'selected' : ''}>${esc(t)}</option>`).join('');
   const atuais = D.id ? (e.fotos || []).filter(f => f.tipo === 'referencia') : [];
@@ -535,29 +547,32 @@ function dUser(D) {
   return `<div class="dhead"><h2>${D.id ? 'Editar usuário' : 'Novo usuário'}</h2><button class="btn ghost" data-act="fechar" aria-label="Fechar">${ic('x')}</button></div>
   <form class="dbody stackf" id="fuser">
     <label class="f"><span>Nome completo</span><input class="in" name="nome" required value="${esc(p.nome || '')}"></label>
-    ${D.id ? `<div class="kv"><span>Usuário de acesso</span><b>${esc(p.usuario)}</b></div>` : `<div class="grid2"><label class="f"><span>Usuário de acesso</span><input class="in" name="usuario" required autocapitalize="none" pattern="[a-z0-9._-]+" placeholder="joao.batista"><span class="hint">Só letras minúsculas, números, ponto ou traço.</span></label>
+    ${D.id ? `<div class="kv"><span>Usuário de acesso</span><b>${esc(p.usuario)}</b></div>` : `<div class="grid2"><label class="f"><span>Usuário de acesso</span><input class="in" name="usuario" required autocapitalize="none" pattern="[a-z0-9._\\-]+" placeholder="joao.batista"><span class="hint">Só letras minúsculas, números, ponto ou traço.</span></label>
       <label class="f"><span>Senha inicial</span><input class="in" name="senha" required minlength="6" value=""><span class="hint">Mínimo 6 caracteres. Passe para a pessoa.</span></label></div>`}
-    <div class="grid2"><label class="f"><span>Perfil</span><select class="in" name="perfil">${opt(Object.entries(PERFIS), p.perfil)}</select></label>
-      <label class="f"><span>Equipe <span class="hint">(operadores)</span></span><input class="in" name="equipe" value="${esc(p.equipe || '')}" placeholder="RM 01"></label></div>
+    <div class="grid2"><label class="f"><span>Perfil (modelo)</span><select class="in" name="perfil" id="uperfil">${opt(Object.entries(PERFIS), p.perfil)}</select><span class="hint">Escolher um modelo marca os acessos abaixo. Pode ajustar um por um.</span></label>
+      <label class="f"><span>Equipe <span class="hint">(quem vai a campo)</span></span><input class="in" name="equipe" value="${esc(p.equipe || '')}" placeholder="RM 01"></label></div>
+    <fieldset class="acessos" id="uacessos"><legend>Acessos</legend>
+      ${ACESSOS.map(([k, t, d]) => `<label class="ac"><input type="checkbox" name="ac_${k}" value="${k}" ${p.perfil === 'admin' || (p.acessos || []).includes(k) ? 'checked' : ''} ${p.perfil === 'admin' ? 'disabled' : ''}><span><b>${t}</b><small>${d}</small></span></label>`).join('')}
+      <p class="hint" style="margin:4px 0 0">${p.perfil === 'admin' ? 'O administrador tem todos os acessos, inclusive usuários e conexão.' : 'Quem tem Campo e mais algum acesso alterna entre o modo campo e o sistema pelo botão no topo.'}</p>
+    </fieldset>
     ${D.id ? `<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" name="ativo" ${p.ativo ? 'checked' : ''} style="width:20px;height:20px"> Usuário ativo (pode entrar no sistema)</label>` : ''}
-    <div class="hint">${Object.entries({ operador: 'recebe e executa os eventos no celular.', escritorio: 'cria e edita a programação.', tecnico: 'valida ou devolve o que o campo executou e arquiva fotos.', admin: 'faz tudo, inclusive usuários e conexão.' }).map(([k, t]) => `<div><b>${PERFIS[k]}</b>: ${t}</div>`).join('')}</div>
   </form>
   <div class="dfoot"><button class="btn" data-act="fechar">Cancelar</button><button class="btn pri" data-act="salvar-user">${D.id ? 'Salvar' : 'Criar usuário'}</button></div>`;
 }
 
 /* ---------- Operador (celular) ---------- */
 function opListas() {
-  const fazer = S.eventos.filter(e => ['programado', 'recebido', 'devolvido'].includes(e.status))
+  const fazer = S.eventos.filter(e => meu(e) && ['programado', 'recebido', 'devolvido'].includes(e.status))
     .sort((a, b) => (b.status === 'devolvido') - (a.status === 'devolvido') || (ORDEM_CRIT[a.criticidade] - ORDEM_CRIT[b.criticidade]) || (a.prazo || '9').localeCompare(b.prazo || '9'));
-  const enviados = S.eventos.filter(e => e.status === 'executado');
-  const feitos = S.eventos.filter(e => e.status === 'concluido').slice(0, 40);
+  const enviados = S.eventos.filter(e => meu(e) && e.status === 'executado');
+  const feitos = S.eventos.filter(e => meu(e) && e.status === 'concluido').slice(0, 40);
   return { fazer, enviados, feitos };
 }
 function vOperador() {
   if (S.opEvento) return vOpEvento();
   const L = opListas(), tab = S.opTab, lista = tab === 'fazer' ? L.fazer : tab === 'enviados' ? L.enviados : L.feitos;
   const sync = DEMO ? 'Demonstração local' : S.online ? (S.fila ? `${S.fila} envio${S.fila > 1 ? 's' : ''} na fila, enviando…` : 'Online, tudo enviado') : (S.fila ? `Sem sinal: ${S.fila} envio${S.fila > 1 ? 's' : ''} guardado${S.fila > 1 ? 's' : ''} no celular` : 'Sem sinal: trabalhando com o que já baixou');
-  return `<div class="op"><header class="optop"><div class="r1"><b>${esc(S.user.nome.split(' ')[0])}${S.user.equipe ? ` · ${esc(S.user.equipe)}` : ''}</b><button data-act="sair">Sair</button></div>
+  return `<div class="op"><header class="optop"><div class="r1"><b>${esc(S.user.nome.split(' ')[0])}${S.user.equipe ? ` · ${esc(S.user.equipe)}` : ''}</b>${temSistema() ? `<button data-act="modo" data-m="sistema">${ic('painel')} Sistema</button>` : ''}<button data-act="sair">Sair</button></div>
     <div class="sync"><span class="dot ${S.online ? '' : 'off'}"></span>${sync}<button data-act="atualizar">${ic('sync')} Atualizar</button></div>
     <div class="tabs" role="tablist">${[['fazer', 'A fazer', L.fazer.length], ['enviados', 'Enviados', L.enviados.length], ['feitos', 'Concluídos', L.feitos.length]].map(([k, l, n]) => `<button role="tab" aria-selected="${tab === k}" data-act="optab" data-t="${k}">${l}<span>${n}</span></button>`).join('')}</div></header>
   <div class="oplist">${S.carregando ? '<div class="empty">Carregando…</div>' : lista.length ? lista.map(opCard).join('') : `<div class="empty">${tab === 'fazer' ? 'Nenhum serviço para fazer agora. Toque em Atualizar para buscar novos.' : tab === 'enviados' ? 'Nada aguardando a sala técnica.' : 'Nenhum concluído ainda.'}</div>`}</div></div>`;
@@ -631,7 +646,8 @@ async function acao(a, el, ev) {
   switch (a) {
     case 'go': ev.preventDefault(); S.view = el.dataset.v; S.menu = false; try { history.replaceState(null, '', '#' + S.view); } catch { } if (S.view === 'arquivo') usoCache = null; render(); window.scrollTo(0, 0); break;
     case 'menu': S.menu = !S.menu; render(); break;
-    case 'demo-as': { const u = await api.entrarComo(el.dataset.id); S.user = u; S.opEvento = null; S.view = 'painel'; fecharDrawer(); await iniciarSessao(); break; }
+    case 'modo': S.modo = el.dataset.m; store.set('sigec_modo_' + S.user.id, S.modo); S.opEvento = null; S.menu = false; fecharDrawer(); render(); window.scrollTo(0, 0); break;
+    case 'demo-as': { const u = await api.entrarComo(el.dataset.id); S.user = u; S.opEvento = null; S.view = 'painel'; fecharDrawer(); store.del('sigec_modo_' + u.id); await iniciarSessao(); break; }
     case 'demo-reset': if (await modal({ titulo: 'Restaurar os dados de exemplo?', texto: 'Tudo o que você criou nesta demonstração será apagado.', ok: 'Restaurar' })) { api.restaurar(); const u = S.user && await api.entrarComo(S.user.id); S.user = u; fecharDrawer(); S.opEvento = null; await carregar(); } break;
     case 'primeiro': return primeiroAcesso();
     case 'sair': if (await modal({ titulo: 'Sair do sistema?', ok: 'Sair' })) { if (S.fila && !DEMO) { toast('Há envios na fila. Eles continuam guardados e saem quando você entrar de novo.'); } await api.sair(); S.user = null; S.eventos = []; S.opEvento = null; fecharDrawer(); if (DEMO) S.perfis = await api.perfis(); render(); } break;
@@ -728,15 +744,19 @@ async function salvarUser(btn) {
   const d = Object.fromEntries(new FormData(f).entries());
   btn.disabled = true;
   try {
-    if (S.drawer.id) await api.atualizarUsuario(S.drawer.id, { nome: d.nome.trim(), perfil: d.perfil, equipe: d.equipe.trim() || null, ativo: !!d.ativo });
-    else await api.criarUsuario({ nome: d.nome.trim(), usuario: d.usuario.trim().toLowerCase(), senha: d.senha, perfil: d.perfil, equipe: d.equipe.trim() || null });
+    const acessos = d.perfil === 'admin' ? [] : ACESSOS.map(a => a[0]).filter(k => d['ac_' + k]);
+    if (d.perfil !== 'admin' && !acessos.length) { btn.disabled = false; return toast('Marque pelo menos um acesso', 'err'); }
+    let perfil = d.perfil; const mod = MODELOS[perfil];
+    if (perfil !== 'admin' && perfil !== 'personalizado' && (!mod || mod.length !== acessos.length || mod.some(a => !acessos.includes(a)))) perfil = 'personalizado';
+    if (S.drawer.id) await api.atualizarUsuario(S.drawer.id, { nome: d.nome.trim(), perfil, acessos, equipe: d.equipe.trim() || null, ativo: !!d.ativo });
+    else await api.criarUsuario({ nome: d.nome.trim(), usuario: d.usuario.trim().toLowerCase(), senha: d.senha, perfil, acessos, equipe: d.equipe.trim() || null });
     toast(S.drawer.id ? 'Usuário atualizado' : `Usuário ${d.usuario} criado`, 'ok'); fecharDrawer(); await carregar(true);
   } catch (e) { toast(e.message, 'err'); btn.disabled = false; }
 }
 async function primeiroAcesso() {
   const m = document.createElement('div'); m.className = 'modal';
   m.innerHTML = `<form class="box stackf" id="fprim"><h3>Criar o administrador</h3><p style="margin:0">Use só na primeira vez. O primeiro usuário do sistema vira administrador. Os próximos você cria em Usuários.</p>
-    <label class="f"><span>Seu nome</span><input class="in" name="nome" required></label><label class="f"><span>Usuário</span><input class="in" name="usuario" required autocapitalize="none" pattern="[a-z0-9._-]+"></label>
+    <label class="f"><span>Seu nome</span><input class="in" name="nome" required></label><label class="f"><span>Usuário</span><input class="in" name="usuario" required autocapitalize="none" pattern="[a-z0-9._\\-]+"></label>
     <label class="f"><span>Senha</span><input class="in" name="senha" type="password" minlength="6" required></label>
     <div class="row"><button type="button" class="btn" data-x>Voltar</button><button class="btn pri">Criar e entrar</button></div></form>`;
   document.getElementById('modal-root').appendChild(m);
@@ -828,6 +848,17 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.f && t.tagName === 'SELECT') { S.f[t.dataset.f] = t.value; render(); }
+  if (t.id === 'uperfil') {
+    const mod = t.value === 'admin' ? ACESSOS.map(a => a[0]) : MODELOS[t.value];
+    document.querySelectorAll('#uacessos input[type=checkbox]').forEach(c => { if (mod) c.checked = mod.includes(c.value); c.disabled = t.value === 'admin'; });
+    return;
+  }
+  if (t.name && t.name.startsWith('ac_')) {
+    const sel = document.getElementById('uperfil'), marc = [...document.querySelectorAll('#uacessos input:checked')].map(c => c.value);
+    const achado = Object.entries(MODELOS).find(([k, m]) => k !== 'admin' && m.length === marc.length && m.every(a => marc.includes(a)));
+    sel.value = achado ? achado[0] : 'personalizado';
+    return;
+  }
   if (t.id === 'fsec' || t.id === 'fsub' || t.id === 'fsv') {
     guardarForm(); const D = S.drawer.dados;
     if (t.id === 'fsec') { D.subsecao_id = ''; D.servico_id = ''; }
@@ -856,7 +887,7 @@ window.addEventListener('hashchange', () => { const v = location.hash.slice(1); 
 
 let desassinar = null;
 async function iniciarSessao() {
-  S.carregando = true;
+  S.carregando = true; definirModo();
   const v = location.hash.slice(1); if (v && ['painel', 'programacao', 'validacao', 'arquivo', 'catalogo', 'usuarios', 'config'].includes(v)) S.view = v;
   render();
   if (desassinar) desassinar();

@@ -1,5 +1,5 @@
-// Troque a versão (sigec-v2 -> sigec-v2...) sempre que publicar arquivos novos.
-const CACHE = 'sigec-v2';
+// Troque o número da versão abaixo (sigec-v3, sigec-v4...) sempre que publicar arquivos novos.
+const CACHE = 'sigec-v3';
 const ARQUIVOS = ['./', 'index.html', 'styles.css', 'api.js', 'app.js', 'config.js', 'vendor/supabase.js', 'vendor/jszip.min.js', 'catalogo.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

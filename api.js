@@ -19,7 +19,27 @@ function catalogoDoPadrao(P) {
   });
   return c;
 }
-const PERFIS = { admin: 'Administrador', escritorio: 'Escritório', tecnico: 'Sala técnica', operador: 'Operador de campo' };
+const PERFIS = { admin: 'Administrador', escritorio: 'Escritório', tecnico: 'Sala técnica', operador: 'Operador de campo', supervisor: 'Supervisor', personalizado: 'Personalizado' };
+/* Acessos que podem ser marcados para cada usuário */
+const ACESSOS = [
+  ['campo', 'Campo', 'Recebe e executa eventos no celular, com fotos e GPS'],
+  ['painel', 'Painel', 'Vê o painel e os indicadores'],
+  ['programacao_ver', 'Ver programação', 'Consulta todos os eventos e exporta a planilha'],
+  ['programacao_editar', 'Programar', 'Cria, edita, cancela e exclui eventos'],
+  ['validar', 'Validar', 'Valida ou devolve o que o campo executou'],
+  ['arquivo', 'Fotos e espaço', 'Vê o espaço usado e arquiva fotos antigas'],
+  ['catalogo', 'Catálogo', 'Mantém seções, subseções, serviços e rodovias']
+];
+const MODELOS = {
+  operador: ['campo'],
+  supervisor: ['campo', 'painel', 'programacao_ver'],
+  escritorio: ['painel', 'programacao_ver', 'programacao_editar'],
+  tecnico: ['painel', 'programacao_ver', 'validar', 'arquivo'],
+  admin: ACESSOS.map(a => a[0])
+};
+const temAcesso = (u, a) => !!u && (u.perfil === 'admin' || (u.acessos || []).includes(a));
+const veTudo = u => ['painel', 'programacao_ver', 'programacao_editar', 'validar', 'arquivo'].some(a => temAcesso(u, a));
+const fazCampo = p => p.ativo && (p.acessos || []).includes('campo');
 const STATUS = {
   programado: 'Programado', recebido: 'Em campo', executado: 'Aguardando validação',
   devolvido: 'Devolvido', concluido: 'Concluído', cancelado: 'Cancelado'
@@ -139,7 +159,7 @@ function cenaDemo(tipo, n = 1) {
    MODO DEMONSTRAÇÃO — tudo fica neste navegador
    ===================================================================== */
 function DemoApi() {
-  const KEY = 'sigec_demo_v3';
+  const KEY = 'sigec_demo_v4';
   let db = store.get(KEY) || semente();
   const salvar = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { memo[KEY] = db; } };
   const nomeDe = id => (db.perfis.find(p => p.id === id) || {}).nome || '';
@@ -148,11 +168,12 @@ function DemoApi() {
   const avisar = () => ouvintes.forEach(f => f());
 
   function semente() {
-    const P = (id, nome, usuario, perfil, equipe) => ({ id, nome, usuario, perfil, equipe, ativo: true, criado_em: agoraISO(60 * 24 * 40) });
+    const P = (id, nome, usuario, perfil, equipe) => ({ id, nome, usuario, perfil, equipe, acessos: perfil === 'admin' ? [] : MODELOS[perfil].slice(), ativo: true, criado_em: agoraISO(60 * 24 * 40) });
     const perfis = [
       P('u-adm', 'Alexandre', 'alexandre', 'admin', null),
       P('u-esc', 'Ana Paula Rocha', 'ana', 'escritorio', null),
       P('u-tec', 'Marcos Vieira', 'marcos', 'tecnico', null),
+      P('u-sup', 'Paulo Henrique', 'paulo', 'supervisor', 'RM 01'),
       P('u-op1', 'João Batista', 'joao', 'operador', 'RM 01'),
       P('u-op2', 'Ronaldo Souza', 'ronaldo', 'operador', 'RM 02'),
       P('u-op3', 'Edson Lima', 'edson', 'operador', 'RM 03'),
@@ -176,7 +197,7 @@ function DemoApi() {
       ['BR-153/MG', 861.7, null, 'Canteiro central', ref(12, 'Resíduos sólidos', 'Recolhimento'), 4, 'media', 2, 'u-op1', 'executado', 'Recolher pneus e entulho no canteiro central.'],
       ['BR-262/MG', 799.9, 801, 'Ambos os lados', ref(2, 'Vegetação sobre a pista', 'Corte'), 220, 'alta', -1, 'u-op4', 'devolvido', 'Galhos sobre a pista. Manter gabarito mínimo de 5,5 m.'],
       ['BR-153/GO', 118.3, null, 'Direito', ref(8, 'Placas indicativas', 'Substituição'), 1, 'media', 5, 'u-op5', 'programado', 'Placa de km 118 caída. Reinstalar e conferir prumo.'],
-      ['BR-153/MG', 830.0, 833, 'Direito', ref(3, 'Aceiro', 'Implantação'), 9000, 'baixa', 6, 'u-op2', 'programado', 'Aceiro de 3 m junto à cerca, prevenção de queimada.'],
+      ['BR-153/MG', 830.0, 833, 'Direito', ref(3, 'Aceiro', 'Implantação'), 9000, 'baixa', 6, 'u-sup', 'programado', 'Aceiro de 3 m junto à cerca, prevenção de queimada.'],
       ['BR-262/MG', 826.5, null, 'Ambos os lados', ref(1, 'Canaleta', 'Limpeza'), 380, 'media', -2, 'u-op3', 'concluido', 'Limpeza de canaleta de crista.'],
       ['BR-153/MG', 852.1, 853, 'Esquerdo', ref(3, 'Roçada mecanizada', 'Corte'), 12000, 'media', -3, 'u-op1', 'concluido', 'Roçada mecanizada com trator.'],
       ['BR-153/GO', 95.4, null, 'Direito', ref(5, 'Panelas', 'Tapa-buraco'), 0.8, 'critica', -1, 'u-op4', 'recebido', 'Panela no acostamento, aprox. 0,8 m². Tapa-buraco a frio.'],
@@ -214,7 +235,7 @@ function DemoApi() {
   function comFotos(e) { return { ...e, fotos: db.fotos.filter(f => f.evento_id === e.id) }; }
   function hist(evento_id, acao, de, para, comentario) { db.historico.push({ id: db.seq.hist++, evento_id, acao, status_de: de, status_para: para, usuario_id: db.sessao, em: agoraISO(), comentario: comentario || null }); }
   function eu() { return db.perfis.find(p => p.id === db.sessao); }
-  function pode(e) { const u = eu(); return u && u.perfil === 'operador' && (e.operador_id === u.id || (!e.operador_id && e.equipe && e.equipe === u.equipe)); }
+  function pode(e) { const u = eu(); return u && temAcesso(u, 'campo') && (e.operador_id === u.id || (!e.operador_id && e.equipe && e.equipe === u.equipe)); }
   function ev(id) { const e = db.eventos.find(x => x.id === id); if (!e) throw new Error('Evento não encontrado'); return e; }
   async function guardarFotos(evento_id, tipo, lista) {
     for (const f of lista) {
@@ -234,7 +255,7 @@ function DemoApi() {
     async eventos() {
       await espera(60); const u = eu();
       let l = db.eventos;
-      if (u.perfil === 'operador') l = l.filter(pode);
+      if (!veTudo(u)) l = l.filter(pode);
       return l.map(comFotos).sort((a, b) => b.id - a.id);
     },
     async historico(id) { return db.historico.filter(h => h.evento_id === id).sort((a, b) => a.em.localeCompare(b.em)); },
@@ -260,9 +281,9 @@ function DemoApi() {
     async cancelar(id, motivo) { const e = ev(id); const de = e.status; Object.assign(e, { status: 'cancelado', cancelado_em: agoraISO(), motivo_cancelamento: motivo || null }); hist(id, 'Cancelado', de, 'cancelado', motivo); salvar(); avisar(); },
     fotoSrc(f) { if (f.url) return f.url; if (f.demo) return cenaDemo(f.demo.cena, f.demo.n); return null; },
     async hidratar(imgs) { imgs.forEach(({ el, foto }) => { const s = this.fotoSrc(foto); if (s) el.src = s; }); },
-    async criarUsuario({ nome, usuario, perfil, equipe }) {
+    async criarUsuario({ nome, usuario, perfil, equipe, acessos }) {
       usuario = usuario.trim().toLowerCase(); if (db.perfis.some(p => p.usuario === usuario)) throw new Error('Esse usuário já existe');
-      db.perfis.push({ id: 'u-' + Date.now(), nome, usuario, perfil, equipe: equipe || null, ativo: true, criado_em: agoraISO() }); salvar();
+      db.perfis.push({ id: 'u-' + Date.now(), nome, usuario, perfil, equipe: equipe || null, acessos: acessos || [], ativo: true, criado_em: agoraISO() }); salvar();
     },
     async atualizarUsuario(id, d) { Object.assign(db.perfis.find(p => p.id === id), d); salvar(); },
     async trocarSenha() { await espera(); },
@@ -443,12 +464,12 @@ function SupaApi(cfg) {
         try { if (await idb.get('cache', 'foto:' + f.path)) continue; const { data } = await sb.storage.from('fotos').download(f.path); if (data) await idb.put('cache', data, 'foto:' + f.path); } catch { }
       }
     },
-    async criarUsuario({ nome, usuario, senha, perfil, equipe }) {
+    async criarUsuario({ nome, usuario, senha, perfil, equipe, acessos }) {
       const tmp = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'sigec-tmp' } });
       const { data, error } = await tmp.auth.signUp({ email: email(usuario), password: senha, options: { data: { nome } } });
       if (error) erro(error);
       if (!data.user || (data.user.identities && data.user.identities.length === 0)) throw new Error('Esse usuário já existe');
-      const { error: e2 } = await sb.from('perfis').update({ nome, perfil, equipe: equipe || null, ativo: true }).eq('id', data.user.id);
+      const { error: e2 } = await sb.from('perfis').update({ nome, perfil, equipe: equipe || null, acessos: acessos || [], ativo: true }).eq('id', data.user.id);
       if (e2) erro(e2);
     },
     async atualizarUsuario(id, d) { const { error } = await sb.from('perfis').update(d).eq('id', id); if (error) erro(error); },

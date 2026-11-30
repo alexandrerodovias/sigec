@@ -488,7 +488,7 @@ function galeria(fs, vazio) {
 function dEvento(D) {
   const e = S.eventos.find(x => x.id === D.id); if (!e) return `<div class="dhead"><h2>Evento não encontrado</h2><button class="btn ghost" data-act="fechar">${ic('x')}</button></div>`;
   const fr = (e.fotos || []).filter(f => f.tipo === 'referencia'), fe = (e.fotos || []).filter(f => f.tipo === 'execucao');
-  const info = [['Seção', e.secao], ['Subseção', e.subsecao], ['Serviço', e.servico], ['Tipo padronizado', tipoTxt(e.tipo_codigo)], ['Lado', e.lado], ['Quantidade programada', fQtd(e.quantidade, e.unidade)], ['Quantidade executada', fQtd(e.qtd_executada, e.unidade)], ['Criticidade', CRITICIDADES[e.criticidade]], ['Operador', nome(e.operador_id) || (e.equipe ? 'Equipe ' + e.equipe + ' (qualquer um)' : '—')], ['Equipe', e.equipe || '—'], ['Prazo', fDia(e.prazo) + (atrasado(e) ? ' (vencido)' : '')], ['Programado por', nome(e.criado_por)], ['Programado em', fDHc(e.criado_em)]];
+  const info = [['Seção', e.secao], ['Subseção', e.subsecao], ['Serviço', e.servico], ['Tipo padronizado', tipoTxt(e.tipo_codigo)], ['Sentido', e.lado], ['Quantidade programada', fQtd(e.quantidade, e.unidade)], ['Quantidade executada', fQtd(e.qtd_executada, e.unidade)], ['Criticidade', CRITICIDADES[e.criticidade]], ['Operador', nome(e.operador_id) || (e.equipe ? 'Equipe ' + e.equipe + ' (qualquer um)' : '—')], ['Equipe', e.equipe || '—'], ['Prazo', fDia(e.prazo) + (atrasado(e) ? ' (vencido)' : '')], ['Programado por', nome(e.criado_por)], ['Programado em', fDHc(e.criado_em)]];
   const acoes = [];
   if (tem('validar') && e.status === 'executado') acoes.push(`<button class="btn warn" data-act="devolver" data-id="${e.id}">Devolver ao campo</button>`, `<button class="btn pri" data-act="validar" data-id="${e.id}">${ic('check')}Validar e concluir</button>`);
   if (tem('programacao_editar') && ['programado', 'recebido', 'devolvido'].includes(e.status)) acoes.unshift(`<button class="btn" data-act="editar" data-id="${e.id}">Editar</button>`);
@@ -535,7 +535,7 @@ function dForm(D) {
     <div class="grid3"><label class="f"><span>Rodovia</span><select class="in" name="rodovia" required>${opt(rods.map(r => [r, r]), v('rodovia', rods[0]))}</select></label>
       <label class="f"><span>km inicial</span><input class="in" name="km_ini" inputmode="decimal" required value="${v('km_ini')}" placeholder="845,2"></label>
       <label class="f"><span>km final <span class="hint">(opcional)</span></span><input class="in" name="km_fim" inputmode="decimal" value="${v('km_fim')}"></label></div>
-    <div class="grid4"><label class="f"><span>Lado</span><select class="in" name="lado">${opt(LADOS.map(x => [x, x]), v('lado', 'Direito'))}</select></label>
+    <div class="grid4"><label class="f"><span>Sentido</span><select class="in" name="lado" required><option value="">Escolha</option>${opt([...LADOS, ...(v('lado') && !LADOS.includes(D.dados?.lado ?? e.lado) ? [D.dados?.lado ?? e.lado] : [])].map(x => [x, x]), v('lado'))}</select></label>
       <label class="f"><span>Quantidade</span><input class="in" name="quantidade" inputmode="decimal" value="${esc(D.dados ? (D.dados.quantidade || '') : (e.quantidade != null ? String(e.quantidade).replace('.', ',') : ''))}" placeholder="1.000"></label>
       <label class="f"><span>Unidade</span><select class="in" name="unidade">${opt(unids.map(x => [x, x]), v('unidade', 'un'))}</select></label>
       <label class="f"><span>Criticidade</span><select class="in" name="criticidade">${opt(Object.entries(CRITICIDADES), v('criticidade', 'media'))}</select></label></div>
@@ -604,7 +604,7 @@ function vOpEvento() {
   <div class="body">
     ${e.status === 'devolvido' ? `<div class="sec alert dev"><b>A sala técnica devolveu este serviço</b>${esc(e.motivo_devolucao || '')}</div>` : ''}
     ${naFila ? `<div class="sec alert exe"><b>Concluído e guardado no celular</b>Será enviado sozinho quando tiver sinal.</div>` : ''}
-    <div class="sec"><dl class="info info2" style="margin:0"><div><dt>Prazo</dt><dd class="${atrasado(e) ? 'late' : ''}">${fDia(e.prazo) || '—'}</dd></div><div><dt>Criticidade</dt><dd>${priTxt(e.criticidade)}</dd></div><div><dt>Quantidade programada</dt><dd>${esc(fQtd(e.quantidade, e.unidade)) || '—'}</dd></div><div><dt>Lado</dt><dd>${esc(e.lado || '—')}</dd></div></dl></div>
+    <div class="sec"><dl class="info info2" style="margin:0"><div><dt>Prazo</dt><dd class="${atrasado(e) ? 'late' : ''}">${fDia(e.prazo) || '—'}</dd></div><div><dt>Criticidade</dt><dd>${priTxt(e.criticidade)}</dd></div><div><dt>Quantidade programada</dt><dd>${esc(fQtd(e.quantidade, e.unidade)) || '—'}</dd></div><div><dt>Sentido</dt><dd>${esc(e.lado || '—')}</dd></div></dl></div>
     ${e.descricao ? `<div class="sec"><h3>O que fazer</h3><div class="desc">${esc(e.descricao)}</div></div>` : ''}
     ${fr.length ? `<div class="sec"><h3>Fotos do escritório</h3>${galeria(fr, '')}</div>` : ''}
     ${aberto && !naFila ? `<div class="sec"><h3>Fotos da execução <span class="hint">${S.cap.length} tirada${S.cap.length === 1 ? '' : 's'}</span></h3>
@@ -796,7 +796,7 @@ function baixar(blob, nomeArq) {
 function csvLinha(v) { return v.map(x => { const s = String(x ?? ''); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(';'); }
 function exportarCSV() {
   const l = filtrados();
-  const cab = ['Evento', 'Status', 'Rodovia', 'km inicial', 'km final', 'Lado', 'Seção', 'Subseção', 'Serviço', 'Código tipo', 'Tipo de serviço', 'Quantidade programada', 'Quantidade executada', 'Unidade', 'Criticidade', 'Prazo', 'Operador', 'Equipe', 'Descrição', 'Programado em', 'Executado em', 'Executado por', 'Observação execução', 'Latitude', 'Longitude', 'Validado em', 'Validado por', 'Motivo devolução', 'Fotos execução'];
+  const cab = ['Evento', 'Status', 'Rodovia', 'km inicial', 'km final', 'Sentido', 'Seção', 'Subseção', 'Serviço', 'Código tipo', 'Tipo de serviço', 'Quantidade programada', 'Quantidade executada', 'Unidade', 'Criticidade', 'Prazo', 'Operador', 'Equipe', 'Descrição', 'Programado em', 'Executado em', 'Executado por', 'Observação execução', 'Latitude', 'Longitude', 'Validado em', 'Validado por', 'Motivo devolução', 'Fotos execução'];
   const nbr = v => v == null ? '' : String(v).replace('.', ',');
   const linhas = l.map(e => [codigoEv(e.id), STATUS[e.status], e.rodovia, fKm(e.km_ini), fKm(e.km_fim), e.lado, e.secao, e.subsecao, e.servico, e.tipo_codigo ? String(e.tipo_codigo).padStart(2, '0') : '', tipoNome(e.tipo_codigo), nbr(e.quantidade), nbr(e.qtd_executada), e.unidade, CRITICIDADES[e.criticidade], fDia(e.prazo), nome(e.operador_id), e.equipe, e.descricao, fDHc(e.criado_em), fDHc(e.executado_em), nome(e.executado_por), e.obs_execucao, e.exec_lat, e.exec_lon, fDHc(e.validado_em), nome(e.validado_por), e.motivo_devolucao, (e.fotos || []).filter(f => f.tipo === 'execucao').length]);
   const txt = '﻿' + [cab, ...linhas].map(csvLinha).join('\r\n');

@@ -1,7 +1,7 @@
 /* SIGEC — camada de dados: modo demonstração (local) e Supabase (produção) */
 'use strict';
 
-const LADOS = ['Direito', 'Esquerdo', 'Ambos os lados', 'Canteiro central', 'Pista (eixo)'];
+const LADOS = ['Norte', 'Sul', 'Leste', 'Oeste', 'Marginal Norte', 'Marginal Sul', 'Marginal Leste', 'Marginal Oeste', 'Dispositivo'];
 const CRITICIDADES = { baixa: 'Baixa', media: 'Média', alta: 'Alta', critica: 'Crítica' };
 const ORDEM_CRIT = { critica: 0, alta: 1, media: 2, baixa: 3 };
 
@@ -159,7 +159,7 @@ function cenaDemo(tipo, n = 1) {
    MODO DEMONSTRAÇÃO — tudo fica neste navegador
    ===================================================================== */
 function DemoApi() {
-  const KEY = 'sigec_demo_v4';
+  const KEY = 'sigec_demo_v5';
   let db = store.get(KEY) || semente();
   const salvar = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { memo[KEY] = db; } };
   const nomeDe = id => (db.perfis.find(p => p.id === id) || {}).nome || '';
@@ -191,20 +191,20 @@ function DemoApi() {
       return { secao_id: secCod, subsecao_id: sub.id, servico_id: sv.id, tipo_codigo: sv.tipo_codigo, secao: cat.secoes.find(x => x.id === secCod).nome, subsecao: sub.nome, servico: sv.nome, unidade: sub.unidade };
     };
     const base = [
-      ['BR-153/MG', 845.2, 847, 'Direito', ref(3, 'Roçada manual', 'Corte'), 3600, 'alta', 1, 'u-op1', 'programado', 'Roçada manual na faixa de domínio. Mato acima de 40 cm encostando no acostamento.'],
-      ['BR-262/MG', 812.4, null, 'Esquerdo', ref(1, 'Bueiro tubular', 'Desobstrução'), 1, 'critica', 0, 'u-op2', 'recebido', 'Bueiro obstruído com galhos e lixo após a chuva. Desobstruir entrada e saída.'],
-      ['BR-060/GO', 120.0, 121, 'Direito', ref(1, 'Sarjeta', 'Limpeza'), 1000, 'alta', 3, 'u-op3', 'executado', 'Limpeza da sarjeta no trecho urbano.'],
-      ['BR-153/MG', 861.7, null, 'Canteiro central', ref(12, 'Resíduos sólidos', 'Recolhimento'), 4, 'media', 2, 'u-op1', 'executado', 'Recolher pneus e entulho no canteiro central.'],
-      ['BR-262/MG', 799.9, 801, 'Ambos os lados', ref(2, 'Vegetação sobre a pista', 'Corte'), 220, 'alta', -1, 'u-op4', 'devolvido', 'Galhos sobre a pista. Manter gabarito mínimo de 5,5 m.'],
-      ['BR-153/GO', 118.3, null, 'Direito', ref(8, 'Placas indicativas', 'Substituição'), 1, 'media', 5, 'u-op5', 'programado', 'Placa de km 118 caída. Reinstalar e conferir prumo.'],
-      ['BR-153/MG', 830.0, 833, 'Direito', ref(3, 'Aceiro', 'Implantação'), 9000, 'baixa', 6, 'u-sup', 'programado', 'Aceiro de 3 m junto à cerca, prevenção de queimada.'],
-      ['BR-262/MG', 826.5, null, 'Ambos os lados', ref(1, 'Canaleta', 'Limpeza'), 380, 'media', -2, 'u-op3', 'concluido', 'Limpeza de canaleta de crista.'],
-      ['BR-153/MG', 852.1, 853, 'Esquerdo', ref(3, 'Roçada mecanizada', 'Corte'), 12000, 'media', -3, 'u-op1', 'concluido', 'Roçada mecanizada com trator.'],
-      ['BR-153/GO', 95.4, null, 'Direito', ref(5, 'Panelas', 'Tapa-buraco'), 0.8, 'critica', -1, 'u-op4', 'recebido', 'Panela no acostamento, aprox. 0,8 m². Tapa-buraco a frio.'],
-      ['BR-262/MG', 805.0, 807, 'Esquerdo', ref(3, 'Cerca de divisa', 'Reparo'), 40, 'baixa', 8, null, 'programado', 'Arame rompido em dois pontos.', 'RM 05'],
-      ['BR-153/MG', 870.3, null, 'Pista (eixo)', ref(12, 'Animais mortos', 'Recolhimento'), 1, 'alta', -6, 'u-op5', 'concluido', 'Animal morto na faixa, recolher.'],
-      ['BR-060/GO', 110.8, 112, 'Ambos os lados', ref(7, 'Faixa de bordo', 'Repintura'), 2400, 'alta', 2, 'u-op3', 'executado', 'Repintura da faixa de bordo antes da curva.'],
-      ['BR-262/MG', 818.0, null, 'Direito', ref(10, 'Erosões', 'Tratamento'), 12, 'media', -4, 'u-op2', 'cancelado', 'Erosão no pé do aterro (cancelado: concessionária já atendeu).']
+      ['BR-153/MG', 845.2, 847, 'Norte', ref(3, 'Roçada manual', 'Corte'), 3600, 'alta', 1, 'u-op1', 'programado', 'Roçada manual na faixa de domínio. Mato acima de 40 cm encostando no acostamento.'],
+      ['BR-262/MG', 812.4, null, 'Oeste', ref(1, 'Bueiro tubular', 'Desobstrução'), 1, 'critica', 0, 'u-op2', 'recebido', 'Bueiro obstruído com galhos e lixo após a chuva. Desobstruir entrada e saída.'],
+      ['BR-060/GO', 120.0, 121, 'Leste', ref(1, 'Sarjeta', 'Limpeza'), 1000, 'alta', 3, 'u-op3', 'executado', 'Limpeza da sarjeta no trecho urbano.'],
+      ['BR-153/MG', 861.7, null, 'Dispositivo', ref(12, 'Resíduos sólidos', 'Recolhimento'), 4, 'media', 2, 'u-op1', 'executado', 'Recolher pneus e entulho no canteiro central.'],
+      ['BR-262/MG', 799.9, 801, 'Leste', ref(2, 'Vegetação sobre a pista', 'Corte'), 220, 'alta', -1, 'u-op4', 'devolvido', 'Galhos sobre a pista. Manter gabarito mínimo de 5,5 m.'],
+      ['BR-153/GO', 118.3, null, 'Sul', ref(8, 'Placas indicativas', 'Substituição'), 1, 'media', 5, 'u-op5', 'programado', 'Placa de km 118 caída. Reinstalar e conferir prumo.'],
+      ['BR-153/MG', 830.0, 833, 'Marginal Norte', ref(3, 'Aceiro', 'Implantação'), 9000, 'baixa', 6, 'u-sup', 'programado', 'Aceiro de 3 m junto à cerca, prevenção de queimada.'],
+      ['BR-262/MG', 826.5, null, 'Oeste', ref(1, 'Canaleta', 'Limpeza'), 380, 'media', -2, 'u-op3', 'concluido', 'Limpeza de canaleta de crista.'],
+      ['BR-153/MG', 852.1, 853, 'Sul', ref(3, 'Roçada mecanizada', 'Corte'), 12000, 'media', -3, 'u-op1', 'concluido', 'Roçada mecanizada com trator.'],
+      ['BR-153/GO', 95.4, null, 'Norte', ref(5, 'Panelas', 'Tapa-buraco'), 0.8, 'critica', -1, 'u-op4', 'recebido', 'Panela no acostamento, aprox. 0,8 m². Tapa-buraco a frio.'],
+      ['BR-262/MG', 805.0, 807, 'Marginal Leste', ref(3, 'Cerca de divisa', 'Reparo'), 40, 'baixa', 8, null, 'programado', 'Arame rompido em dois pontos.', 'RM 05'],
+      ['BR-153/MG', 870.3, null, 'Norte', ref(12, 'Animais mortos', 'Recolhimento'), 1, 'alta', -6, 'u-op5', 'concluido', 'Animal morto na faixa, recolher.'],
+      ['BR-060/GO', 110.8, 112, 'Oeste', ref(7, 'Faixa de bordo', 'Repintura'), 2400, 'alta', 2, 'u-op3', 'executado', 'Repintura da faixa de bordo antes da curva.'],
+      ['BR-262/MG', 818.0, null, 'Marginal Sul', ref(10, 'Erosões', 'Tratamento'), 12, 'media', -4, 'u-op2', 'cancelado', 'Erosão no pé do aterro (cancelado: concessionária já atendeu).']
     ];
     base.forEach((b, i) => {
       const id = i + 1, [rodovia, km_ini, km_fim, lado, r, quantidade, criticidade, prazoD, operador_id, status, descricao, equipe] = b;

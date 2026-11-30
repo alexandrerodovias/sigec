@@ -1,7 +1,16 @@
 /* SIGEC — interface */
 'use strict';
 {
+/* Aceita a URL do Supabase em qualquer formato: com /rest/v1, sem https, ou o endereço do painel */
+function urlSupabase(u) {
+  u = String(u || '').trim(); if (!u) return '';
+  const painel = u.match(/supabase\.com\/dashboard\/project\/([a-z0-9]+)/i); if (painel) return `https://${painel[1].toLowerCase()}.supabase.co`;
+  if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+  const m = u.match(/^(https?:\/\/[^\/?#]+)/i); return m ? m[1].toLowerCase() : u;
+}
 const CFG_LOCAL = store.get('sigec_cfg');
+if (CFG_LOCAL && CFG_LOCAL.supabaseUrl) CFG_LOCAL.supabaseUrl = urlSupabase(CFG_LOCAL.supabaseUrl);
+if (window.APP_CONFIG && window.APP_CONFIG.supabaseUrl) window.APP_CONFIG.supabaseUrl = urlSupabase(window.APP_CONFIG.supabaseUrl);
 const CFG = Object.assign({ nomeSistema: 'SIGEC', subtitulo: 'Eventos de campo', limiteGB: 1, dominio: 'sigec.app' }, window.APP_CONFIG || {}, CFG_LOCAL || {});
 const DEMO = !(CFG.supabaseUrl && CFG.supabaseKey && window.supabase);
 const api = DEMO ? DemoApi() : SupaApi(CFG);
@@ -159,7 +168,8 @@ function vLogin() {
       : `<div class="stackf"><label class="f"><span>Usuário</span><input class="in" id="lu" name="username" autocomplete="username" required autocapitalize="none"></label>
       <label class="f"><span>Senha</span><input class="in" id="ls" type="password" name="password" autocomplete="current-password" required></label>
       <button class="btn pri" style="width:100%;min-height:48px">Entrar</button>
-      <button type="button" class="linkbtn" data-act="primeiro">Primeiro acesso: criar o administrador</button></div>`}
+      <button type="button" class="linkbtn" data-act="primeiro">Primeiro acesso: criar o administrador</button>
+      ${CFG_LOCAL ? `<button type="button" class="linkbtn" data-act="reset-cfg" style="color:var(--muted)">Desfazer a conexão deste aparelho</button>` : ''}</div>`}
     </form></div></div>`;
 }
 
@@ -650,6 +660,7 @@ async function acao(a, el, ev) {
     case 'demo-as': { const u = await api.entrarComo(el.dataset.id); S.user = u; S.opEvento = null; S.view = 'painel'; fecharDrawer(); store.del('sigec_modo_' + u.id); await iniciarSessao(); break; }
     case 'demo-reset': if (await modal({ titulo: 'Restaurar os dados de exemplo?', texto: 'Tudo o que você criou nesta demonstração será apagado.', ok: 'Restaurar' })) { api.restaurar(); const u = S.user && await api.entrarComo(S.user.id); S.user = u; fecharDrawer(); S.opEvento = null; await carregar(); } break;
     case 'primeiro': return primeiroAcesso();
+    case 'reset-cfg': if (await modal({ titulo: 'Desfazer a conexão deste aparelho?', texto: 'O app volta ao modo demonstração neste aparelho, para você corrigir a URL ou a chave em Conexão. Nada é apagado no servidor.', ok: 'Desfazer' })) { store.del('sigec_cfg'); location.reload(); } break;
     case 'sair': if (await modal({ titulo: 'Sair do sistema?', ok: 'Sair' })) { if (S.fila && !DEMO) { toast('Há envios na fila. Eles continuam guardados e saem quando você entrar de novo.'); } await api.sair(); S.user = null; S.eventos = []; S.opEvento = null; fecharDrawer(); if (DEMO) S.perfis = await api.perfis(); render(); } break;
     case 'senha': { const n = await modal({ titulo: 'Trocar minha senha', campo: 'Nova senha (mínimo 6 caracteres)', ok: 'Trocar', obrigatorio: true }); if (n && n !== true) { if (n.length < 6) return toast('A senha precisa ter pelo menos 6 caracteres', 'err'); try { await api.trocarSenha(n); toast('Senha trocada', 'ok'); } catch (e) { toast(e.message, 'err'); } } break; }
     case 'filtrar': S.f = { busca: '', status: el.dataset.status || '', rodovia: '', secao: '', tipo: el.dataset.tipo || '', operador: el.dataset.op || '' }; S.view = 'programacao'; render(); window.scrollTo(0, 0); break;
@@ -769,7 +780,7 @@ async function primeiroAcesso() {
 }
 async function acaoCfg(a) {
   const f = document.getElementById('fcfg'); const d = Object.fromEntries(new FormData(f).entries());
-  d.supabaseUrl = d.supabaseUrl.trim().replace(/\/+$/, ''); d.supabaseKey = d.supabaseKey.trim(); d.limiteGB = Number(d.limiteGB) || 1;
+  d.supabaseUrl = urlSupabase(d.supabaseUrl); f.supabaseUrl.value = d.supabaseUrl; d.supabaseKey = d.supabaseKey.trim(); d.limiteGB = Number(d.limiteGB) || 1;
   if (a === 'copiar-cfg') { try { await navigator.clipboard.writeText(cfgTexto(d)); toast('Copiado', 'ok'); } catch { toast('Selecione o texto e copie manualmente', 'err'); } return; }
   if (a === 'gerar-cfg') { baixar(new Blob([cfgTexto(d)], { type: 'text/javascript' }), 'config.js'); document.getElementById('cfgtxt').textContent = cfgTexto(d); return; }
   if (!d.supabaseUrl || !d.supabaseKey) return toast('Preencha a URL e a chave', 'err');
